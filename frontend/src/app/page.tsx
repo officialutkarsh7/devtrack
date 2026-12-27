@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   LayoutDashboard,
   FolderKanban,
@@ -15,20 +15,22 @@ import {
   Bug,
 } from "lucide-react";
 
-const projects = [
-  { name: "Website Redesign", key: "WEB", color: "#6ee7b7" },
-  { name: "API Development", key: "API", color: "#93c5fd" },
-  { name: "Quality Assurance", key: "QA", color: "#c4b5fd" },
-];
+type Project = {
+  name: string;
+  key: string;
+  color: string;
+};
 
-const issues = [
-  { id: "WEB-101", title: "Redesign navigation", project: "Website Redesign", status: "In Progress", priority: "High", assignee: "Utkarsh" },
-  { id: "API-102", title: "Create authentication API", project: "API Development", status: "To Do", priority: "High", assignee: "Utkarsh" },
-  { id: "QA-103", title: "Test responsive layout", project: "Quality Assurance", status: "Done", priority: "Medium", assignee: "Team" },
-  { id: "WEB-104", title: "Fix mobile menu", project: "Website Redesign", status: "Done", priority: "Medium", assignee: "Team" },
-  { id: "API-105", title: "Validate request payload", project: "API Development", status: "In Review", priority: "High", assignee: "Utkarsh" },
-  { id: "QA-106", title: "Cross-browser testing", project: "Quality Assurance", status: "To Do", priority: "Low", assignee: "Team" },
-];
+type Issue = {
+  id: string;
+  title: string;
+  project: string;
+  status: string;
+  priority: string;
+  assignee: string;
+};
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
 
 const statuses = ["All", "To Do", "In Progress", "In Review", "Done"];
 
@@ -36,7 +38,7 @@ const statusColors: Record<string, string> = {
   "To Do": "bg-zinc-800 text-zinc-300",
   "In Progress": "bg-blue-500/15 text-blue-300",
   "In Review": "bg-amber-500/15 text-amber-300",
-  "Done": "bg-emerald-500/15 text-emerald-300",
+  Done: "bg-emerald-500/15 text-emerald-300",
 };
 
 const navigation = [
@@ -50,13 +52,59 @@ export default function Dashboard() {
   const [active, setActive] = useState("Overview");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("All");
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [issues, setIssues] = useState<Issue[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const fetchDashboardData = async () => {
+      try {
+        const [projectsRes, issuesRes] = await Promise.all([
+          fetch(`${API_URL}/projects`, {
+            signal: controller.signal,
+          }),
+          fetch(`${API_URL}/issues`, {
+            signal: controller.signal,
+          }),
+        ]);
+
+        if (!projectsRes.ok || !issuesRes.ok) {
+          throw new Error("Failed to fetch dashboard data");
+        }
+
+        const [projectsData, issuesData] = await Promise.all([
+          projectsRes.json(),
+          issuesRes.json(),
+        ]);
+
+        setProjects(projectsData.data);
+        setIssues(issuesData.data);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+
+        setError(err instanceof Error ? err.message : "Something went wrong");
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchDashboardData();
+
+    return () => controller.abort();
+  }, []);
 
   const completed = issues.filter((issue) => issue.status === "Done").length;
 
   const filteredIssues = issues.filter((issue) => {
-    const matchesSearch = `${issue.id} ${issue.title} ${issue.project} ${issue.assignee}`
-      .toLowerCase()
-      .includes(search.toLowerCase());
+    const matchesSearch =
+      `${issue.id} ${issue.title} ${issue.project} ${issue.assignee}`
+        .toLowerCase()
+        .includes(search.toLowerCase());
 
     return matchesSearch && (status === "All" || issue.status === status);
   });
@@ -64,16 +112,41 @@ export default function Dashboard() {
   const stats = [
     { label: "Total Projects", value: projects.length, icon: Layers3 },
     { label: "Open Issues", value: issues.length - completed, icon: Bug },
-    { label: "In Progress", value: issues.filter((i) => i.status === "In Progress").length, icon: Clock3 },
+    {
+      label: "In Progress",
+      value: issues.filter((i) => i.status === "In Progress").length,
+      icon: Clock3,
+    },
     { label: "Completed", value: completed, icon: CircleCheck },
   ];
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#0d1014] text-emerald-300 grid place-items-center">
+        Loading workspace...
+      </div>
+    );
+  }
 
+  if (error) {
+    return (
+      <div className="min-h-screen bg-[#0d1014] text-white flex flex-col items-center justify-center gap-4">
+        <p className="text-red-400">{error}</p>
+
+        <button
+          onClick={() => window.location.reload()}
+          className="bg-emerald-300 text-black px-5 py-2 rounded-lg"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="min-h-screen bg-[#0d1014] text-zinc-100 font-sans md:flex">
-
       {/* Sidebar */}
-      <aside className={`border-b md:border-b-0 md:border-r border-white/8 bg-[#11161c] p-4 md:sticky md:top-0 md:h-screen ${collapsed ? "md:w-20" : "md:w-60"} shrink-0 transition-all`}>
-
+      <aside
+        className={`border-b md:border-b-0 md:border-r border-white/8 bg-[#11161c] p-4 md:sticky md:top-0 md:h-screen ${collapsed ? "md:w-20" : "md:w-60"} shrink-0 transition-all`}
+      >
         <div className="flex items-center gap-3 mb-7">
           <div className="bg-emerald-300 text-[#102219] rounded-xl p-2.5">
             <Layers3 size={22} />
@@ -89,14 +162,17 @@ export default function Dashboard() {
 
         <nav className="flex md:flex-col gap-2">
           {navigation.map(({ name, href, icon: Icon }) => (
-            <a key={name} href={href}
+            <a
+              key={name}
+              href={href}
               title={name}
               onClick={() => setActive(name)}
               className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition-colors ${
                 active === name
                   ? "bg-emerald-400/10 text-emerald-300"
                   : "text-zinc-400 hover:bg-white/5 hover:text-white"
-              }`}>
+              }`}
+            >
               <Icon size={19} />
               {!collapsed && <span>{name}</span>}
             </a>
@@ -106,7 +182,6 @@ export default function Dashboard() {
 
       {/* Main workspace */}
       <main className="flex-1 min-w-0" id="overview">
-
         <header className="flex items-center justify-between border-b border-white/8 px-6 py-4">
           <div className="flex items-center gap-4">
             <button
@@ -114,7 +189,11 @@ export default function Dashboard() {
               onClick={() => setCollapsed(!collapsed)}
               className="hidden md:block text-zinc-400 hover:text-white"
             >
-              {collapsed ? <PanelLeftOpen size={21} /> : <PanelLeftClose size={21} />}
+              {collapsed ? (
+                <PanelLeftOpen size={21} />
+              ) : (
+                <PanelLeftClose size={21} />
+              )}
             </button>
             <span className="text-sm text-zinc-400">Workspace / Overview</span>
           </div>
@@ -130,7 +209,6 @@ export default function Dashboard() {
         </header>
 
         <div className="mx-auto max-w-[1500px] p-5 md:p-8">
-
           <section className="mb-8">
             <h2 className="text-3xl font-semibold tracking-tight">
               Project overview
@@ -143,8 +221,10 @@ export default function Dashboard() {
           {/* Statistics */}
           <section className="grid grid-cols-2 xl:grid-cols-4 gap-4">
             {stats.map(({ label, value, icon: Icon }) => (
-              <article key={label}
-                className="rounded-2xl border border-white/8 bg-[#141a21] p-5">
+              <article
+                key={label}
+                className="rounded-2xl border border-white/8 bg-[#141a21] p-5"
+              >
                 <div className="flex items-center justify-between mb-5">
                   <p className="text-sm text-zinc-400">{label}</p>
                   <Icon size={20} className="text-emerald-300" />
@@ -163,14 +243,19 @@ export default function Dashboard() {
                 const tasks = issues.filter((i) => i.project === project.name);
                 const done = tasks.filter((i) => i.status === "Done").length;
                 const progress = tasks.length
-                  ? Math.round(done / tasks.length * 100)
+                  ? Math.round((done / tasks.length) * 100)
                   : 0;
 
                 return (
-                  <article key={project.key}
-                    className="rounded-2xl border border-white/8 bg-[#141a21] p-5">
+                  <article
+                    key={project.key}
+                    className="rounded-2xl border border-white/8 bg-[#141a21] p-5"
+                  >
                     <div className="flex items-center gap-3">
-                      <div className="rounded-xl p-3 bg-white/5" style={{ color: project.color }}>
+                      <div
+                        className="rounded-xl p-3 bg-white/5"
+                        style={{ color: project.color }}
+                      >
                         <FolderKanban size={22} />
                       </div>
                       <div>
@@ -180,21 +265,30 @@ export default function Dashboard() {
                     </div>
 
                     <div className="mt-6 flex justify-between text-xs text-zinc-400">
-                      <span>Progress · {done}/{tasks.length} issues</span>
+                      <span>
+                        Progress · {done}/{tasks.length} issues
+                      </span>
                       <span>{progress}%</span>
                     </div>
                     <div className="mt-3 h-1.5 bg-white/8 rounded-full overflow-hidden">
-                      <div className="h-full rounded-full"
-                        style={{ width: `${progress}%`, background: project.color }} />
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${progress}%`,
+                          background: project.color,
+                        }}
+                      />
                     </div>
 
-                    <a href="#issues"
+                    <a
+                      href="#issues"
                       onClick={() => {
                         setSearch(project.name);
                         setStatus("All");
                         setActive("Issues");
                       }}
-                      className="flex items-center gap-1 text-sm text-zinc-400 hover:text-white mt-5">
+                      className="flex items-center gap-1 text-sm text-zinc-400 hover:text-white mt-5"
+                    >
                       View issues <ArrowUpRight size={14} />
                     </a>
                   </article>
@@ -204,14 +298,19 @@ export default function Dashboard() {
           </section>
 
           {/* Issue tracking */}
-          <section id="issues" className="mt-9 scroll-mt-6 rounded-2xl border border-white/8 bg-[#141a21]">
-
+          <section
+            id="issues"
+            className="mt-9 scroll-mt-6 rounded-2xl border border-white/8 bg-[#141a21]"
+          >
             <div className="flex flex-wrap items-center justify-between gap-4 p-5">
               <h3 className="text-lg font-semibold">Recent issues</h3>
 
               <div className="flex flex-wrap gap-2">
                 <div className="relative">
-                  <Search size={16} className="absolute left-3 top-3 text-zinc-500" />
+                  <Search
+                    size={16}
+                    className="absolute left-3 top-3 text-zinc-500"
+                  />
                   <input
                     aria-label="Search issues"
                     placeholder="Search issues..."
@@ -225,7 +324,8 @@ export default function Dashboard() {
                   aria-label="Filter by status"
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
-                  className="bg-[#0d1014] border border-white/10 rounded-lg px-3 py-2 text-sm">
+                  className="bg-[#0d1014] border border-white/10 rounded-lg px-3 py-2 text-sm"
+                >
                   {statuses.map((item) => (
                     <option key={item}>{item}</option>
                   ))}
@@ -237,30 +337,49 @@ export default function Dashboard() {
               <table className="w-full min-w-[650px] text-left text-sm">
                 <thead className="bg-white/3 border-y border-white/8 text-zinc-500">
                   <tr>
-                    {["ID", "Issue", "Status", "Priority", "Assignee"].map((label) => (
-                      <th key={label} className="px-5 py-3 font-medium">{label}</th>
-                    ))}
+                    {["ID", "Issue", "Status", "Priority", "Assignee"].map(
+                      (label) => (
+                        <th key={label} className="px-5 py-3 font-medium">
+                          {label}
+                        </th>
+                      ),
+                    )}
                   </tr>
                 </thead>
 
                 <tbody>
                   {filteredIssues.map((issue) => (
-                    <tr key={issue.id} className="border-b border-white/5 hover:bg-white/3">
-                      <td className="px-5 py-4 font-mono text-xs text-zinc-400">{issue.id}</td>
+                    <tr
+                      key={issue.id}
+                      className="border-b border-white/5 hover:bg-white/3"
+                    >
+                      <td className="px-5 py-4 font-mono text-xs text-zinc-400">
+                        {issue.id}
+                      </td>
                       <td className="px-5 py-4 font-medium">{issue.title}</td>
                       <td className="px-5 py-4">
-                        <span className={`rounded-full px-2.5 py-1 text-xs whitespace-nowrap ${statusColors[issue.status]}`}>
+                        <span
+                          className={`rounded-full px-2.5 py-1 text-xs whitespace-nowrap ${statusColors[issue.status]}`}
+                        >
                           {issue.status}
                         </span>
                       </td>
-                      <td className={`px-5 py-4 ${issue.priority === "High" ? "text-rose-300" : issue.priority === "Medium" ? "text-amber-300" : "text-zinc-400"}`}>
+                      <td
+                        className={`px-5 py-4 ${issue.priority === "High" ? "text-rose-300" : issue.priority === "Medium" ? "text-amber-300" : "text-zinc-400"}`}
+                      >
                         {issue.priority}
                       </td>
-                      <td className="px-5 py-4 text-zinc-400">{issue.assignee}</td>
+                      <td className="px-5 py-4 text-zinc-400">
+                        {issue.assignee}
+                      </td>
                     </tr>
                   ))}
                   {filteredIssues.length === 0 && (
-                    <tr><td colSpan={5} className="p-8 text-center text-zinc-400">No matching issues found.</td></tr>
+                    <tr>
+                      <td colSpan={5} className="p-8 text-center text-zinc-400">
+                        No matching issues found.
+                      </td>
+                    </tr>
                   )}
                 </tbody>
               </table>
