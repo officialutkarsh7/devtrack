@@ -14,17 +14,6 @@ const priorityLabels = {
   CRITICAL: "Critical",
 };
 
-export const getProjects = async () => {
-  return prisma.project.findMany({
-    select: {
-      name: true,
-      key: true,
-      color: true,
-    },
-    orderBy: { createdAt: "asc" },
-  });
-};
-
 export const getIssues = async () => {
   const issues = await prisma.issue.findMany({
     include: { project: true },
@@ -35,6 +24,7 @@ export const getIssues = async () => {
     id: issue.identifier,
     title: issue.title,
     project: issue.project.name,
+    projectId: issue.projectId,
     status: statusLabels[issue.status],
     priority: priorityLabels[issue.priority],
     assignee: issue.assignee ?? "Unassigned",
