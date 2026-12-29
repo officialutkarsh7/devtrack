@@ -30,6 +30,13 @@ type Issue = {
   assignee: string;
 };
 
+type AuthUser = {
+  id: string;
+  name: string;
+  email: string;
+  role: "ADMIN" | "MEMBER";
+};
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
 
 const statuses = ["All", "To Do", "In Progress", "In Review", "Done"];
@@ -56,32 +63,54 @@ export default function Dashboard() {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
 
     const fetchDashboardData = async () => {
       try {
-        const [projectsRes, issuesRes] = await Promise.all([
+        const [projectsRes, issuesRes, userRes] = await Promise.all([
           fetch(`${API_URL}/projects`, {
             signal: controller.signal,
+            credentials: "include",
           }),
           fetch(`${API_URL}/issues`, {
             signal: controller.signal,
+            credentials: "include",
+          }),
+          fetch(`${API_URL}/auth/me`, {
+            signal: controller.signal,
+            credentials: "include",
           }),
         ]);
 
-        if (!projectsRes.ok || !issuesRes.ok) {
+        if (
+          projectsRes.status === 401 ||
+          issuesRes.status === 401 ||
+          userRes.status === 401
+        ) {
+          window.location.replace("/login");
+          return;
+        }
+
+        if (!projectsRes.ok || !issuesRes.ok || !userRes.ok) {
           throw new Error("Failed to fetch dashboard data");
         }
 
-        const [projectsData, issuesData] = await Promise.all([
+        const [projectsData, issuesData, userData] = await Promise.all([
           projectsRes.json(),
           issuesRes.json(),
+          userRes.json(),
         ]);
+
+        if (controller.signal.aborted) return;
 
         setProjects(projectsData.data);
         setIssues(issuesData.data);
+        setUser(userData.data);
       } catch (err) {
         if (controller.signal.aborted) return;
 
@@ -97,6 +126,38 @@ export default function Dashboard() {
 
     return () => controller.abort();
   }, []);
+
+  async function handleLogout() {
+    setLoggingOut(true);
+    setLogoutError("");
+
+    try {
+      const response = await fetch(`${API_URL}/auth/logout`, {
+        method: "POST",
+        credentials: "include",
+      });
+
+      if (!response.ok && response.status !== 401) {
+        throw new Error("Logout failed");
+      }
+
+      window.location.replace("/login");
+    } catch {
+      setLogoutError("Unable to sign out. Please try again.");
+    } finally {
+      setLoggingOut(false);
+    }
+  }
+
+  const initials = user
+    ? user.name
+        .trim()
+        .split(/\s+/)
+        .map((word) => word[0])
+        .slice(0, 2)
+        .join("")
+        .toUpperCase()
+    : "--";
 
   const completed = issues.filter((issue) => issue.status === "Done").length;
 
@@ -198,13 +259,34 @@ export default function Dashboard() {
             <span className="text-sm text-zinc-400">Workspace / Overview</span>
           </div>
 
-          <div className="flex items-center gap-3">
-            <span className="text-xs text-emerald-300 bg-emerald-400/10 px-3 py-1.5 rounded-full">
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <span className="hidden lg:inline-flex text-xs text-emerald-300 bg-emerald-400/10 px-3 py-1.5 rounded-full">
               Demo workspace
             </span>
-            <div className="h-9 w-9 bg-zinc-800 rounded-full grid place-items-center text-xs font-semibold">
-              US
+
+            <div className="h-10 w-10 shrink-0 rounded-full bg-emerald-400/10 grid place-items-center text-sm font-semibold text-emerald-300">
+              {initials}
             </div>
+
+            <div className="hidden sm:block">
+              <p className="text-sm font-medium">{user?.name}</p>
+
+              <p className="text-xs text-zinc-400">{user?.role}</p>
+            </div>
+
+            <button
+              onClick={handleLogout}
+              disabled={loggingOut || !user}
+              className="rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-300 transition hover:border-red-400 hover:text-red-400 disabled:opacity-50"
+            >
+              {loggingOut ? "Signing out..." : "Sign out"}
+            </button>
+
+            {logoutError && (
+              <p role="alert" className="text-xs text-red-400">
+                {logoutError}
+              </p>
+            )}
           </div>
         </header>
 
