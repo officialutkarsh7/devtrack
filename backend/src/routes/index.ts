@@ -2,7 +2,7 @@ import { Router } from "express";
 import {
   listProjects,
   listIssues,
-} from "../controllers/workspace.controller";
+} from "../controllers/workspace.controller.js";
 
 const router = Router();
 
