@@ -13,18 +13,20 @@ import {
   Clock3,
   ArrowUpRight,
   Bug,
+  Plus,
+  Pencil,
+  Trash2,
+  X,
 } from "lucide-react";
 
-type Project = {
-  name: string;
-  key: string;
-  color: string;
-};
+import ProjectDialog from "@/components/ProjectDialog";
+import type { Project, ProjectAction, ProjectDraft } from "@/types/project";
 
 type Issue = {
   id: string;
   title: string;
   project: string;
+  projectId: string;
   status: string;
   priority: string;
   assignee: string;
@@ -66,6 +68,9 @@ export default function Dashboard() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+  const [projectAction, setProjectAction] = useState<ProjectAction | null>(null);
+  const [projectFilter, setProjectFilter] = useState("");
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -149,6 +154,51 @@ export default function Dashboard() {
     }
   }
 
+  async function handleProjectAction(draft: ProjectDraft) {
+    if (!projectAction) return;
+    const action = projectAction;
+    const creating = action.kind === "create";
+    const deleting = action.kind === "delete";
+    const path = creating ? "/projects" : `/projects/${encodeURIComponent(action.project.id)}`;
+    const body = creating
+      ? draft
+      : { name: draft.name, description: draft.description, color: draft.color };
+
+    const response = await fetch(`${API_URL}${path}`, {
+      method: creating ? "POST" : deleting ? "DELETE" : "PATCH",
+      credentials: "include",
+      ...(deleting ? {} : {
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    });
+
+    if (response.status === 401) {
+      window.location.replace("/login");
+      throw new Error("Your session has expired.");
+    }
+
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || "Unable to save project");
+
+    if (deleting) {
+      setProjects((current) => current.filter((item) => item.id !== action.project.id));
+      if (projectFilter === action.project.id) setProjectFilter("");
+      setNotice("Project deleted.");
+    } else {
+      const saved: Project = result.data;
+      setProjects((current) => creating
+        ? [...current, saved]
+        : current.map((item) => item.id === saved.id ? saved : item));
+      if (!creating) {
+        setIssues((current) => current.map((issue) => issue.projectId === saved.id
+          ? { ...issue, project: saved.name }
+          : issue));
+      }
+      setNotice(creating ? "Project created." : "Project updated.");
+    }
+  }
+
   const initials = user
     ? user.name
         .trim()
@@ -167,7 +217,7 @@ export default function Dashboard() {
         .toLowerCase()
         .includes(search.toLowerCase());
 
-    return matchesSearch && (status === "All" || issue.status === status);
+    return matchesSearch && (status === "All" || issue.status === status) && (!projectFilter || issue.projectId === projectFilter);
   });
 
   const stats = [
@@ -318,11 +368,28 @@ export default function Dashboard() {
 
           {/* Projects */}
           <section id="projects" className="mt-9 scroll-mt-6">
-            <h3 className="font-semibold text-lg mb-4">Projects</h3>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h3 className="font-semibold text-lg">Projects</h3>
+              <button type="button" onClick={() => setProjectAction({ kind: "create" })}
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-300 px-4 py-2.5 text-sm font-semibold text-[#102219] hover:bg-emerald-200">
+                <Plus size={18} /> New project
+              </button>
+            </div>
+            {notice && (
+              <div role="status" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-400/20 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-300">
+                <span>{notice}</span>
+                <button type="button" onClick={() => setNotice("")} aria-label="Dismiss message"><X size={16} /></button>
+              </div>
+            )}
+            {projects.length === 0 && (
+              <div className="rounded-2xl border border-dashed border-white/10 p-8 text-center text-sm text-zinc-400">
+                No projects yet. Create a project to get started.
+              </div>
+            )}
 
             <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
               {projects.map((project) => {
-                const tasks = issues.filter((i) => i.project === project.name);
+                const tasks = issues.filter((i) => i.projectId === project.id);
                 const done = tasks.filter((i) => i.status === "Done").length;
                 const progress = tasks.length
                   ? Math.round((done / tasks.length) * 100)
@@ -330,21 +397,32 @@ export default function Dashboard() {
 
                 return (
                   <article
-                    key={project.key}
+                    key={project.id}
                     className="rounded-2xl border border-white/8 bg-[#141a21] p-5"
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-start gap-3">
                       <div
                         className="rounded-xl p-3 bg-white/5"
                         style={{ color: project.color }}
                       >
                         <FolderKanban size={22} />
                       </div>
-                      <div>
-                        <h4 className="font-medium">{project.name}</h4>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="font-medium break-words">{project.name}</h4>
                         <p className="text-xs text-zinc-500">{project.key}</p>
                       </div>
+                      {project.canManage && (
+                        <div className="flex shrink-0 gap-1">
+                          <button type="button" title="Edit project" aria-label={`Edit ${project.name}`}
+                            onClick={() => setProjectAction({ kind: "edit", project })}
+                            className="rounded-lg p-2 text-zinc-400 hover:bg-white/5 hover:text-emerald-300"><Pencil size={16} /></button>
+                          <button type="button" title="Delete project" aria-label={`Delete ${project.name}`}
+                            onClick={() => setProjectAction({ kind: "delete", project })}
+                            className="rounded-lg p-2 text-zinc-400 hover:bg-red-500/10 hover:text-red-300"><Trash2 size={16} /></button>
+                        </div>
+                      )}
                     </div>
+                    {project.description && <p className="mt-4 break-words text-sm text-zinc-400">{project.description}</p>}
 
                     <div className="mt-6 flex justify-between text-xs text-zinc-400">
                       <span>
@@ -365,7 +443,8 @@ export default function Dashboard() {
                     <a
                       href="#issues"
                       onClick={() => {
-                        setSearch(project.name);
+                        setSearch("");
+                        setProjectFilter(project.id);
                         setStatus("All");
                         setActive("Issues");
                       }}
@@ -415,6 +494,16 @@ export default function Dashboard() {
               </div>
             </div>
 
+            {projectFilter && (
+              <div className="flex flex-wrap items-center gap-2 px-5 pb-4 text-sm text-zinc-400">
+                <span>Project:</span>
+                <button type="button" onClick={() => setProjectFilter("")}
+                  className="inline-flex items-center gap-2 rounded-full bg-emerald-400/10 px-3 py-1 text-emerald-300">
+                  {projects.find((project) => project.id === projectFilter)?.name ?? "Selected project"}
+                  <X size={14} aria-label="Clear project filter" />
+                </button>
+              </div>
+            )}
             <div className="overflow-x-auto">
               <table className="w-full min-w-[650px] text-left text-sm">
                 <thead className="bg-white/3 border-y border-white/8 text-zinc-500">
@@ -473,6 +562,9 @@ export default function Dashboard() {
           </section>
         </div>
       </main>
+      {projectAction && (
+        <ProjectDialog action={projectAction} onDismiss={() => setProjectAction(null)} onSubmit={handleProjectAction} />
+      )}
     </div>
   );
 }
