@@ -2,7 +2,6 @@ import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 
 import {
-  listProjects,
   listIssues,
 } from "../controllers/workspace.controller.js";
 
@@ -17,6 +16,14 @@ import {
   requireAuth,
   requireAdmin,
 } from "../middleware/auth.middleware.js";
+
+import {
+  listProjects,
+  getProject,
+  createProject,
+  updateProject,
+  deleteProject,
+} from "../controllers/project.controller.js";
 
 import prisma from "../lib/prisma.js";
 
@@ -48,6 +55,10 @@ router.post("/auth/logout", requireAuth, logout);
 
 // Protected workspace routes
 router.get("/projects", requireAuth, listProjects);
+router.get("/projects/:id", requireAuth, getProject);
+router.post("/projects", requireAuth, createProject);
+router.patch("/projects/:id", requireAuth, updateProject);
+router.delete("/projects/:id", requireAuth, deleteProject);
 router.get("/issues", requireAuth, listIssues);
 
 // Admin-only route
