@@ -1,59 +1,42 @@
-const projects = [
-  { name: "Website Redesign", key: "WEB", color: "#6ee7b7" },
-  { name: "API Development", key: "API", color: "#93c5fd" },
-  { name: "Quality Assurance", key: "QA", color: "#c4b5fd" },
-];
+import prisma from "../lib/prisma.js";
 
-const issues = [
-  {
-    id: "WEB-101",
-    title: "Redesign navigation",
-    project: "Website Redesign",
-    status: "In Progress",
-    priority: "High",
-    assignee: "Utkarsh",
-  },
-  {
-    id: "API-102",
-    title: "Create authentication API",
-    project: "API Development",
-    status: "To Do",
-    priority: "High",
-    assignee: "Utkarsh",
-  },
-  {
-    id: "QA-103",
-    title: "Test responsive layout",
-    project: "Quality Assurance",
-    status: "Done",
-    priority: "Medium",
-    assignee: "Team",
-  },
-  {
-    id: "WEB-104",
-    title: "Fix mobile menu",
-    project: "Website Redesign",
-    status: "Done",
-    priority: "Medium",
-    assignee: "Team",
-  },
-  {
-    id: "API-105",
-    title: "Validate request payload",
-    project: "API Development",
-    status: "In Review",
-    priority: "High",
-    assignee: "Utkarsh",
-  },
-  {
-    id: "QA-106",
-    title: "Cross-browser testing",
-    project: "Quality Assurance",
-    status: "To Do",
-    priority: "Low",
-    assignee: "Team",
-  },
-];
+const statusLabels = {
+  TODO: "To Do",
+  IN_PROGRESS: "In Progress",
+  IN_REVIEW: "In Review",
+  DONE: "Done",
+};
 
-export const getProjects = () => projects;
-export const getIssues = () => issues;
+const priorityLabels = {
+  LOW: "Low",
+  MEDIUM: "Medium",
+  HIGH: "High",
+  CRITICAL: "Critical",
+};
+
+export const getProjects = async () => {
+  return prisma.project.findMany({
+    select: {
+      name: true,
+      key: true,
+      color: true,
+    },
+    orderBy: { createdAt: "asc" },
+  });
+};
+
+export const getIssues = async () => {
+  const issues = await prisma.issue.findMany({
+    include: { project: true },
+    orderBy: { createdAt: "asc" },
+  });
+
+  return issues.map((issue) => ({
+    id: issue.identifier,
+    title: issue.title,
+    project: issue.project.name,
+    status: statusLabels[issue.status],
+    priority: priorityLabels[issue.priority],
+    assignee: issue.assignee ?? "Unassigned",
+  }));
+};
