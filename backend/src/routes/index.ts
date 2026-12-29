@@ -1,10 +1,37 @@
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
+
 import {
   listProjects,
   listIssues,
 } from "../controllers/workspace.controller.js";
 
+import {
+  register,
+  login,
+  getMe,
+  logout,
+} from "../controllers/auth.controller.js";
+
+import {
+  requireAuth,
+  requireAdmin,
+} from "../middleware/auth.middleware.js";
+
+import prisma from "../lib/prisma.js";
+
 const router = Router();
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many attempts. Try again later.",
+  },
+});
 
 router.get("/health", (_req, res) => {
   res.json({
@@ -13,7 +40,32 @@ router.get("/health", (_req, res) => {
   });
 });
 
-router.get("/projects", listProjects);
-router.get("/issues", listIssues);
+// Authentication routes
+router.post("/auth/register", authLimiter, register);
+router.post("/auth/login", authLimiter, login);
+router.get("/auth/me", requireAuth, getMe);
+router.post("/auth/logout", requireAuth, logout);
+
+// Protected workspace routes
+router.get("/projects", requireAuth, listProjects);
+router.get("/issues", requireAuth, listIssues);
+
+// Admin-only route
+router.get("/admin/users", requireAuth, requireAdmin, async (_req, res, next) => {
+  try {
+    const users = await prisma.user.findMany({
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+      },
+    });
+
+    res.json({ success: true, data: users });
+  } catch (error) {
+    next(error);
+  }
+});
 
 export default router;
