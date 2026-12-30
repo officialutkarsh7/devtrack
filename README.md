@@ -53,3 +53,34 @@ npm.cmd run test:projects
 ```
 
 The suite tests registration/login, protected endpoints, validation, duplicate keys, owner/admin permissions, stable issue associations, blocked deletion of non-empty projects, and successful CRUD.
+
+## Day 7: Issue management
+
+Create and manage issues from the dashboard. All signed-in users can read issues;
+only the owning project's manager (owner or admin) can create, edit or delete
+them. Assignee is a free-text label until team membership is implemented.
+Issue keys are immutable and allocated atomically per project (e.g. PORTAL-1);
+existing numbered keys are preserved, and deleted numbers are not reused.
+
+| Method | Endpoint | Access |
+| --- | --- | --- |
+| GET | /api/issues | Signed-in user |
+| GET | /api/issues/:id | Signed-in user |
+| POST | /api/issues | Owner or admin of selected project |
+| PATCH | /api/issues/:id | Owner or admin of the issue's project |
+| DELETE | /api/issues/:id | Owner or admin of the issue's project |
+
+The display field `id` is the issue key; use `recordId` for detail, update and
+delete API paths. Create accepts `projectId`, `title`, optional `description`,
+`status`, `priority`, `assignee`, and `dueDate` (YYYY-MM-DD). Updates allow
+only editable fields, not project or key. Use enum values TODO, IN_PROGRESS,
+IN_REVIEW, DONE; LOW, MEDIUM, HIGH, CRITICAL. Set optional text/date fields to
+null to clear them.
+
+After pulling Day 7, stop the backend and apply the migration with
+`npx.cmd prisma migrate dev`, then run `npm.cmd run dev` (which now generates
+the Prisma Client automatically before starting). No database reset needed.
+
+Integration suite (dedicated migrated devtrack_test database only):
+`npm.cmd run build`, then `npm.cmd run test:projects` and
+`npm.cmd run test:issues`.
