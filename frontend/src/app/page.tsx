@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   LayoutDashboard,
   FolderKanban,
   ListChecks,
+  Columns3,
   Search,
   PanelLeftClose,
   PanelLeftOpen,
@@ -23,7 +24,8 @@ import ProjectDialog from "@/components/ProjectDialog";
 import type { Project, ProjectAction, ProjectDraft } from "@/types/project";
 
 import IssueDialog from "@/components/IssueDialog";
-import { issuePriorities, type Issue, type IssueAction, type IssueDraft } from "@/types/issue";
+import KanbanBoard from "@/components/KanbanBoard";
+import { issuePriorities, issueStatuses, type IssueStatus, type Issue, type IssueAction, type IssueDraft } from "@/types/issue";
 
 type AuthUser = {
   id: string;
@@ -47,6 +49,7 @@ const navigation = [
   { name: "Overview", href: "#overview", icon: LayoutDashboard },
   { name: "Projects", href: "#projects", icon: FolderKanban },
   { name: "Issues", href: "#issues", icon: ListChecks },
+  { name: "Board", href: "#issues", icon: Columns3 },
 ];
 
 export default function Dashboard() {
@@ -67,6 +70,16 @@ export default function Dashboard() {
   const [issueAction, setIssueAction] = useState<IssueAction | null>(null);
   const [issueNotice, setIssueNotice] = useState("");
   const [priority, setPriority] = useState("All");
+  const [issueView, setIssueView] = useState<"table" | "board">("table");
+  const [issueMoveError, setIssueMoveError] = useState("");
+  const moveLocks = useRef(new Set<string>());
+  const [movingIssueIds, setMovingIssueIds] = useState<ReadonlySet<string>>(new Set());
+
+  function switchIssueView(view: "table" | "board") {
+    setIssueView(view);
+    setActive(view === "board" ? "Board" : "Issues");
+    if (view === "board") setStatus("All");
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -239,6 +252,38 @@ export default function Dashboard() {
     }
   }
 
+  async function handleIssueMove(issue: Issue, nextStatus: IssueStatus) {
+    if (!issue.canManage || issue.status === issueStatuses[nextStatus] ||
+      moveLocks.current.has(issue.recordId)) return;
+
+    moveLocks.current.add(issue.recordId);
+    setMovingIssueIds(new Set(moveLocks.current));
+    setIssueMoveError("");
+    setIssueNotice("");
+    try {
+      const response = await fetch(`${API_URL}/issues/${encodeURIComponent(issue.recordId)}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (response.status === 401) {
+        window.location.replace("/login");
+        return;
+      }
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Unable to move issue");
+      const saved: Issue = result.data;
+      setIssues((current) => current.map((item) => item.recordId === saved.recordId ? saved : item));
+      setIssueNotice(`${saved.id} moved to ${saved.status}.`);
+    } catch (err) {
+      setIssueMoveError(`Could not move ${issue.id}. ${err instanceof Error ? err.message : "Please try again."}`);
+    } finally {
+      moveLocks.current.delete(issue.recordId);
+      setMovingIssueIds(new Set(moveLocks.current));
+    }
+  }
+
   const initials = user
     ? user.name
         .trim()
@@ -257,7 +302,7 @@ export default function Dashboard() {
         .toLowerCase()
         .includes(search.toLowerCase());
 
-    return matchesSearch && (status === "All" || issue.status === status)
+    return matchesSearch && (issueView === "board" || status === "All" || issue.status === status)
       && (priority === "All" || issue.priority === priority)
       && (!projectFilter || issue.projectId === projectFilter);
   });
@@ -313,13 +358,16 @@ export default function Dashboard() {
           )}
         </div>
 
-        <nav className="flex md:flex-col gap-2">
+        <nav className="flex flex-wrap md:flex-col gap-2">
           {navigation.map(({ name, href, icon: Icon }) => (
             <a
               key={name}
               href={href}
               title={name}
-              onClick={() => setActive(name)}
+              onClick={() => {
+                if (name === "Issues" || name === "Board") switchIssueView(name === "Board" ? "board" : "table");
+                else setActive(name);
+              }}
               className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition-colors ${
                 active === name
                   ? "bg-emerald-400/10 text-emerald-300"
@@ -489,7 +537,7 @@ export default function Dashboard() {
                         setProjectFilter(project.id);
                         setStatus("All");
                         setPriority("All");
-                        setActive("Issues");
+                        switchIssueView("table");
                       }}
                       className="flex items-center gap-1 text-sm text-zinc-400 hover:text-white mt-5"
                     >
@@ -507,7 +555,18 @@ export default function Dashboard() {
             className="mt-9 scroll-mt-6 rounded-2xl border border-white/8 bg-[#141a21]"
           >
             <div className="flex flex-wrap items-center justify-between gap-4 p-5">
-              <h3 className="text-lg font-semibold">Issues</h3>
+              <div className="flex flex-wrap items-center gap-3">
+                <h3 className="text-lg font-semibold">Issues</h3>
+                <div role="group" aria-label="Issue view" className="inline-flex rounded-lg border border-white/10 bg-[#0d1014] p-1">
+                  {([{ view: "table", label: "List", Icon: ListChecks }, { view: "board", label: "Board", Icon: Columns3 }] as const).map(({ view, label, Icon }) => (
+                    <button key={view} type="button" aria-pressed={issueView === view}
+                      onClick={() => switchIssueView(view)}
+                      className={`inline-flex items-center gap-2 rounded-md px-3 py-2 text-xs font-medium ${issueView === view ? "bg-white/10 text-emerald-300" : "text-zinc-400 hover:text-white"}`}>
+                      <Icon size={15} />{label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <button type="button" disabled={!projects.some((project) => project.canManage)}
                 onClick={() => setIssueAction({ kind: "create", projectId: projectFilter })}
                 className="inline-flex items-center gap-2 rounded-lg bg-emerald-300 px-4 py-2.5 text-sm font-semibold text-[#102219] hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-40">
@@ -529,7 +588,7 @@ export default function Dashboard() {
                   />
                 </div>
 
-                <select
+                {issueView === "table" && <select
                   aria-label="Filter by status"
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
@@ -538,6 +597,12 @@ export default function Dashboard() {
                   {statuses.map((item) => (
                     <option key={item}>{item}</option>
                   ))}
+                </select>}
+                <select aria-label="Filter by project" value={projectFilter}
+                  onChange={(e) => setProjectFilter(e.target.value)}
+                  className="max-w-48 bg-[#0d1014] border border-white/10 rounded-lg px-3 py-2 text-sm">
+                  <option value="">All projects</option>
+                  {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                 </select>
                 <select aria-label="Filter by priority" value={priority}
                   onChange={(e) => setPriority(e.target.value)}
@@ -557,6 +622,12 @@ export default function Dashboard() {
                 <button type="button" onClick={() => setIssueNotice("")} aria-label="Dismiss issue message"><X size={16} /></button>
               </div>
             )}
+            {issueMoveError && (
+              <div role="alert" className="mx-5 mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-400/20 bg-red-400/10 px-4 py-3 text-sm text-red-300">
+                <span>{issueMoveError}</span>
+                <button type="button" onClick={() => setIssueMoveError("")} aria-label="Dismiss move error"><X size={16} /></button>
+              </div>
+            )}
             {projectFilter && (
               <div className="flex flex-wrap items-center gap-2 px-5 pb-4 text-sm text-zinc-400">
                 <span>Project:</span>
@@ -567,7 +638,7 @@ export default function Dashboard() {
                 </button>
               </div>
             )}
-            <div className="overflow-x-auto">
+            {issueView === "table" ? <div className="overflow-x-auto">
               <table className="w-full min-w-[1020px] text-left text-sm">
                 <thead className="bg-white/3 border-y border-white/8 text-zinc-500">
                   <tr>
@@ -591,7 +662,7 @@ export default function Dashboard() {
                         {issue.id}
                       </td>
                       <td className="px-5 py-4">
-                        <button type="button" className="max-w-56 break-words text-left font-medium hover:text-emerald-300 hover:underline"
+                        <button type="button" disabled={movingIssueIds.has(issue.recordId)} className="max-w-56 break-words text-left font-medium hover:text-emerald-300 hover:underline"
                           onClick={() => setIssueAction({ kind: "view", issue })}>{issue.title}</button>
                         <p className="mt-1 text-xs text-zinc-500">{issue.project}</p>
                       </td>
@@ -614,10 +685,10 @@ export default function Dashboard() {
                       <td className="px-5 py-4">
                         {issue.canManage ? (
                           <div className="flex gap-1">
-                            <button type="button" aria-label={`Edit issue ${issue.id}`} title="Edit issue"
+                            <button type="button" disabled={movingIssueIds.has(issue.recordId)} aria-label={`Edit issue ${issue.id}`} title="Edit issue"
                               onClick={() => setIssueAction({ kind: "edit", issue })}
                               className="rounded-lg p-2 text-zinc-400 hover:bg-white/5 hover:text-emerald-300"><Pencil size={16} /></button>
-                            <button type="button" aria-label={`Delete issue ${issue.id}`} title="Delete issue"
+                            <button type="button" disabled={movingIssueIds.has(issue.recordId)} aria-label={`Delete issue ${issue.id}`} title="Delete issue"
                               onClick={() => setIssueAction({ kind: "delete", issue })}
                               className="rounded-lg p-2 text-zinc-400 hover:bg-red-500/10 hover:text-red-300"><Trash2 size={16} /></button>
                           </div>
@@ -634,7 +705,8 @@ export default function Dashboard() {
                   )}
                 </tbody>
               </table>
-            </div>
+            </div> : <KanbanBoard issues={filteredIssues} pendingIds={movingIssueIds}
+              onMove={handleIssueMove} onView={(issue) => setIssueAction({ kind: "view", issue })} />}
 
             <p className="p-5 text-xs text-zinc-500">
               Showing {filteredIssues.length} of {issues.length} issues
