@@ -3,6 +3,10 @@ import { rateLimit } from "express-rate-limit";
 
 import {
   listIssues,
+  getIssue,
+  createIssue,
+  updateIssue,
+  deleteIssue,
 } from "../controllers/workspace.controller.js";
 
 import {
@@ -60,6 +64,10 @@ router.post("/projects", requireAuth, createProject);
 router.patch("/projects/:id", requireAuth, updateProject);
 router.delete("/projects/:id", requireAuth, deleteProject);
 router.get("/issues", requireAuth, listIssues);
+router.get("/issues/:id", requireAuth, getIssue);
+router.post("/issues", requireAuth, createIssue);
+router.patch("/issues/:id", requireAuth, updateIssue);
+router.delete("/issues/:id", requireAuth, deleteIssue);
 
 // Admin-only route
 router.get("/admin/users", requireAuth, requireAdmin, async (_req, res, next) => {
