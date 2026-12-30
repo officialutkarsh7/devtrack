@@ -29,13 +29,18 @@ async function main() {
       where: { key },
     });
 
-    await prisma.issue.upsert({
-      where: { identifier: issue.identifier },
-      update: {},
-      create: {
-        ...issue,
-        projectId: project.id,
-      },
+    await prisma.$transaction(async (tx) => {
+      const nextNumber = Number(issue.identifier.split("-").at(-1)) + 1;
+      // Keep the allocator ahead of seeded identifiers, even on a fresh database.
+      await tx.project.updateMany({
+        where: { id: project.id, nextIssueNumber: { lt: nextNumber } },
+        data: { nextIssueNumber: nextNumber },
+      });
+      await tx.issue.upsert({
+        where: { identifier: issue.identifier },
+        update: {},
+        create: { ...issue, projectId: project.id },
+      });
     });
   }
 
