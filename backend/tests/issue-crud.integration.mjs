@@ -127,6 +127,23 @@ test("issue management and project-level write permissions", async (t) => {
       assert.equal(updated.body.data.description, null);
     });
 
+    await t.test("board status-only moves persist and preserve all other fields", async () => {
+      const path = `/issues/${first.recordId}`;
+      const before = (await request(path, { cookie: owner })).body.data;
+      for (const [status, label] of Object.entries({
+        TODO: "To Do", IN_PROGRESS: "In Progress", IN_REVIEW: "In Review", DONE: "Done",
+      })) {
+        const moved = await request(path, { method: "PATCH", cookie: owner, body: { status } });
+        assert.equal(moved.status, 200);
+        assert.deepEqual(moved.body.data, { ...before, status: label });
+        assert.deepEqual((await request(path, { cookie: owner })).body.data, moved.body.data);
+        assert.equal((await prisma.issue.findUniqueOrThrow({ where: { id: first.recordId } })).status, status);
+      }
+      assert.equal((await request(path, { method: "PATCH", cookie: other, body: { status: "TODO" } })).status, 403);
+      assert.equal((await request(path, { method: "PATCH", cookie: owner, body: { status: "INVALID" } })).status, 400);
+      assert.equal((await request(path, { cookie: owner })).body.data.status, "Done");
+    });
+
     await t.test("concurrent creations get distinct sequential IDs and default fields", async () => {
       const results = await Promise.all(Array.from({ length: 5 }, (_, i) =>
         request("/issues", { method: "POST", cookie: owner, body: { title: "Concurrent " + i, projectId: project.id } })
