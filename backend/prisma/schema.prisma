@@ -23,16 +23,17 @@ enum Priority {
 }
 
 model Project {
-  id          String   @id @default(cuid())
-  name        String
-  key         String   @unique
-  color       String   @default("#6ee7b7")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  description String?
-  ownerId     String?
-  owner       User?    @relation(fields: [ownerId], references: [id], onDelete: SetNull)
-  issues      Issue[]
+  id              String   @id @default(cuid())
+  name            String
+  key             String   @unique
+  color           String   @default("#6ee7b7")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  description     String?
+  ownerId         String?
+  owner           User?    @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  nextIssueNumber Int      @default(1)
+  issues          Issue[]
 
   @@index([ownerId])
 }

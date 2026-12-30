@@ -22,15 +22,8 @@ import {
 import ProjectDialog from "@/components/ProjectDialog";
 import type { Project, ProjectAction, ProjectDraft } from "@/types/project";
 
-type Issue = {
-  id: string;
-  title: string;
-  project: string;
-  projectId: string;
-  status: string;
-  priority: string;
-  assignee: string;
-};
+import IssueDialog from "@/components/IssueDialog";
+import { issuePriorities, type Issue, type IssueAction, type IssueDraft } from "@/types/issue";
 
 type AuthUser = {
   id: string;
@@ -71,6 +64,9 @@ export default function Dashboard() {
   const [projectAction, setProjectAction] = useState<ProjectAction | null>(null);
   const [projectFilter, setProjectFilter] = useState("");
   const [notice, setNotice] = useState("");
+  const [issueAction, setIssueAction] = useState<IssueAction | null>(null);
+  const [issueNotice, setIssueNotice] = useState("");
+  const [priority, setPriority] = useState("All");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -199,6 +195,50 @@ export default function Dashboard() {
     }
   }
 
+  async function handleIssueAction(draft: IssueDraft) {
+    if (!issueAction || issueAction.kind === "view") return;
+    const action = issueAction;
+    const creating = action.kind === "create";
+    const deleting = action.kind === "delete";
+    const path = creating ? "/issues" : `/issues/${encodeURIComponent(action.issue.recordId)}`;
+    const fields = {
+      title: draft.title, description: draft.description || null,
+      status: draft.status, priority: draft.priority,
+      assignee: draft.assignee || null, dueDate: draft.dueDate || null,
+    };
+    const response = await fetch(`${API_URL}${path}`, {
+      method: creating ? "POST" : deleting ? "DELETE" : "PATCH",
+      credentials: "include",
+      ...(deleting ? {} : {
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(creating ? { ...fields, projectId: draft.projectId } : fields),
+      }),
+    });
+    if (response.status === 401) {
+      window.location.replace("/login");
+      throw new Error("Your session has expired.");
+    }
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || "Unable to save issue");
+
+    if (deleting) {
+      setIssues((current) => current.filter((item) => item.recordId !== action.issue.recordId));
+      setIssueNotice("Issue deleted.");
+    } else {
+      const saved: Issue = result.data;
+      setIssues((current) => creating
+        ? [...current, saved]
+        : current.map((item) => item.recordId === saved.recordId ? saved : item));
+      if (creating) {
+        setSearch("");
+        setStatus("All");
+        setPriority("All");
+        setProjectFilter(saved.projectId);
+      }
+      setIssueNotice(creating ? `Issue ${saved.id} created.` : `Issue ${saved.id} updated.`);
+    }
+  }
+
   const initials = user
     ? user.name
         .trim()
@@ -213,11 +253,13 @@ export default function Dashboard() {
 
   const filteredIssues = issues.filter((issue) => {
     const matchesSearch =
-      `${issue.id} ${issue.title} ${issue.project} ${issue.assignee}`
+      `${issue.id} ${issue.title} ${issue.project} ${issue.assignee ?? "Unassigned"} ${issue.description ?? ""}`
         .toLowerCase()
         .includes(search.toLowerCase());
 
-    return matchesSearch && (status === "All" || issue.status === status) && (!projectFilter || issue.projectId === projectFilter);
+    return matchesSearch && (status === "All" || issue.status === status)
+      && (priority === "All" || issue.priority === priority)
+      && (!projectFilter || issue.projectId === projectFilter);
   });
 
   const stats = [
@@ -446,6 +488,7 @@ export default function Dashboard() {
                         setSearch("");
                         setProjectFilter(project.id);
                         setStatus("All");
+                        setPriority("All");
                         setActive("Issues");
                       }}
                       className="flex items-center gap-1 text-sm text-zinc-400 hover:text-white mt-5"
@@ -464,7 +507,12 @@ export default function Dashboard() {
             className="mt-9 scroll-mt-6 rounded-2xl border border-white/8 bg-[#141a21]"
           >
             <div className="flex flex-wrap items-center justify-between gap-4 p-5">
-              <h3 className="text-lg font-semibold">Recent issues</h3>
+              <h3 className="text-lg font-semibold">Issues</h3>
+              <button type="button" disabled={!projects.some((project) => project.canManage)}
+                onClick={() => setIssueAction({ kind: "create", projectId: projectFilter })}
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-300 px-4 py-2.5 text-sm font-semibold text-[#102219] hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-40">
+                <Plus size={18} /> New issue
+              </button>
 
               <div className="flex flex-wrap gap-2">
                 <div className="relative">
@@ -491,9 +539,24 @@ export default function Dashboard() {
                     <option key={item}>{item}</option>
                   ))}
                 </select>
+                <select aria-label="Filter by priority" value={priority}
+                  onChange={(e) => setPriority(e.target.value)}
+                  className="bg-[#0d1014] border border-white/10 rounded-lg px-3 py-2 text-sm">
+                  <option value="All">All priorities</option>
+                  {Object.values(issuePriorities).map((item) => <option key={item}>{item}</option>)}
+                </select>
               </div>
             </div>
 
+            {!projects.some((project) => project.canManage) && (
+              <p className="px-5 pb-4 text-sm text-zinc-400">Create your own project to manage issues. Existing demo projects are read-only for members.</p>
+            )}
+            {issueNotice && (
+              <div role="status" className="mx-5 mb-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-400/20 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-300">
+                <span>{issueNotice}</span>
+                <button type="button" onClick={() => setIssueNotice("")} aria-label="Dismiss issue message"><X size={16} /></button>
+              </div>
+            )}
             {projectFilter && (
               <div className="flex flex-wrap items-center gap-2 px-5 pb-4 text-sm text-zinc-400">
                 <span>Project:</span>
@@ -505,10 +568,10 @@ export default function Dashboard() {
               </div>
             )}
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[650px] text-left text-sm">
+              <table className="w-full min-w-[1020px] text-left text-sm">
                 <thead className="bg-white/3 border-y border-white/8 text-zinc-500">
                   <tr>
-                    {["ID", "Issue", "Status", "Priority", "Assignee"].map(
+                    {["ID", "Issue", "Status", "Priority", "Assignee", "Due date", "Actions"].map(
                       (label) => (
                         <th key={label} className="px-5 py-3 font-medium">
                           {label}
@@ -521,13 +584,17 @@ export default function Dashboard() {
                 <tbody>
                   {filteredIssues.map((issue) => (
                     <tr
-                      key={issue.id}
+                      key={issue.recordId}
                       className="border-b border-white/5 hover:bg-white/3"
                     >
                       <td className="px-5 py-4 font-mono text-xs text-zinc-400">
                         {issue.id}
                       </td>
-                      <td className="px-5 py-4 font-medium">{issue.title}</td>
+                      <td className="px-5 py-4">
+                        <button type="button" className="max-w-56 break-words text-left font-medium hover:text-emerald-300 hover:underline"
+                          onClick={() => setIssueAction({ kind: "view", issue })}>{issue.title}</button>
+                        <p className="mt-1 text-xs text-zinc-500">{issue.project}</p>
+                      </td>
                       <td className="px-5 py-4">
                         <span
                           className={`rounded-full px-2.5 py-1 text-xs whitespace-nowrap ${statusColors[issue.status]}`}
@@ -536,18 +603,31 @@ export default function Dashboard() {
                         </span>
                       </td>
                       <td
-                        className={`px-5 py-4 ${issue.priority === "High" ? "text-rose-300" : issue.priority === "Medium" ? "text-amber-300" : "text-zinc-400"}`}
+                        className={`px-5 py-4 ${["Critical", "High"].includes(issue.priority) ? "text-rose-300" : issue.priority === "Medium" ? "text-amber-300" : "text-zinc-400"}`}
                       >
                         {issue.priority}
                       </td>
                       <td className="px-5 py-4 text-zinc-400">
-                        {issue.assignee}
+                        {issue.assignee || "Unassigned"}
+                      </td>
+                      <td className="px-5 py-4 whitespace-nowrap text-xs text-zinc-400">{issue.dueDate || "—"}</td>
+                      <td className="px-5 py-4">
+                        {issue.canManage ? (
+                          <div className="flex gap-1">
+                            <button type="button" aria-label={`Edit issue ${issue.id}`} title="Edit issue"
+                              onClick={() => setIssueAction({ kind: "edit", issue })}
+                              className="rounded-lg p-2 text-zinc-400 hover:bg-white/5 hover:text-emerald-300"><Pencil size={16} /></button>
+                            <button type="button" aria-label={`Delete issue ${issue.id}`} title="Delete issue"
+                              onClick={() => setIssueAction({ kind: "delete", issue })}
+                              className="rounded-lg p-2 text-zinc-400 hover:bg-red-500/10 hover:text-red-300"><Trash2 size={16} /></button>
+                          </div>
+                        ) : <span className="text-xs text-zinc-500">Read only</span>}
                       </td>
                     </tr>
                   ))}
                   {filteredIssues.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="p-8 text-center text-zinc-400">
+                      <td colSpan={7} className="p-8 text-center text-zinc-400">
                         No matching issues found.
                       </td>
                     </tr>
@@ -562,6 +642,9 @@ export default function Dashboard() {
           </section>
         </div>
       </main>
+      {issueAction && (
+        <IssueDialog action={issueAction} projects={projects} onDismiss={() => setIssueAction(null)} onSubmit={handleIssueAction} />
+      )}
       {projectAction && (
         <ProjectDialog action={projectAction} onDismiss={() => setProjectAction(null)} onSubmit={handleProjectAction} />
       )}
