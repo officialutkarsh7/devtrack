@@ -2,6 +2,8 @@
 
 Project and issue management workspace built with Next.js, Express, TypeScript, PostgreSQL and Prisma.
 
+The day-by-day sections describe the features at each milestone. The Day 9 section defines current project access, team permissions and issue assignment behavior.
+
 ## Day 6: Project management
 
 Authenticated users can list, view and create projects. The project owner and admins can edit a project's name, description and color, or delete an empty project. Pre-existing demo projects have no owner and remain admin-managed. All authenticated users still share read access to the workspace; team membership and per-project read access are future work.
@@ -105,3 +107,38 @@ Test locally: create an issue in a project you own, move it through each
 column, refresh, verify the List view and progress counts, try the filters,
 and confirm that read-only demo cards cannot be moved. The issue integration
 suite also verifies status-only transitions, persistence and permission checks.
+
+## Day 9: Project teams and invitations
+
+Owned projects and their issues are now private to the owner, global admins,
+and accepted project members. Existing ownerless demo projects remain visible
+to signed-in users (read-only unless explicitly granted contributor access).
+Owners and admins can manage project settings and invitations. Project-level
+contributors can create, edit, move and delete issues but cannot manage the
+project or team. Viewers can read only. Pending invitations grant no access.
+
+Open **Team** on a project card, enter the email of an existing DevTrack
+account and select Contributor or Viewer. The recipient signs in and accepts
+or declines under **Invitations** (refresh the dashboard to see new invites).
+There is no external email delivery or email verification in this local MVP.
+Members can see active teammate names; only managers see roster emails and
+pending invitations. Managers can change roles or revoke membership.
+Issue assignees are now linked user IDs (owner or active contributor only).
+Legacy text labels stay intact until explicitly replaced or cleared. Removing
+or downgrading a contributor clears their registered assignments. Team and
+issue writes lock the same project row to serialize permission changes.
+
+| Method | Endpoint | Access |
+| --- | --- | --- |
+| GET | /api/projects/:id/team | Owner, admin, active team member |
+| POST | /api/projects/:id/team | Owner/admin; email and role |
+| PATCH | /api/projects/:id/team/:userId | Owner/admin; role |
+| DELETE | /api/projects/:id/team/:userId | Owner/admin |
+| GET | /api/invitations | Signed-in recipient |
+| PATCH | /api/invitations/:id | Signed-in recipient; accept boolean |
+
+Issue creation/update accepts `assigneeId` (registered user ID or null) instead
+of free-text `assignee`. No dependency changes. Apply the additive migration
+with `npx.cmd prisma migrate dev` in backend, then restart both servers.
+Do not reset the database. Test with two local accounts; run the project and
+issue integration suites against a dedicated migrated devtrack_test database.
