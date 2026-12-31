@@ -6,6 +6,8 @@ import {
   FolderKanban,
   ListChecks,
   Columns3,
+  UsersRound,
+  Mail,
   Search,
   PanelLeftClose,
   PanelLeftOpen,
@@ -25,6 +27,9 @@ import type { Project, ProjectAction, ProjectDraft } from "@/types/project";
 
 import IssueDialog from "@/components/IssueDialog";
 import KanbanBoard from "@/components/KanbanBoard";
+import TeamDialog from "@/components/TeamDialog";
+import Invitations from "@/components/Invitations";
+import { teamRequest } from "@/lib/team-api";
 import { issuePriorities, issueStatuses, type IssueStatus, type Issue, type IssueAction, type IssueDraft } from "@/types/issue";
 
 type AuthUser = {
@@ -50,6 +55,7 @@ const navigation = [
   { name: "Projects", href: "#projects", icon: FolderKanban },
   { name: "Issues", href: "#issues", icon: ListChecks },
   { name: "Board", href: "#issues", icon: Columns3 },
+  { name: "Invitations", href: "#invitations", icon: Mail },
 ];
 
 export default function Dashboard() {
@@ -64,6 +70,7 @@ export default function Dashboard() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+  const [teamProject, setTeamProject] = useState<Project | null>(null);
   const [projectAction, setProjectAction] = useState<ProjectAction | null>(null);
   const [projectFilter, setProjectFilter] = useState("");
   const [notice, setNotice] = useState("");
@@ -141,6 +148,12 @@ export default function Dashboard() {
     return () => controller.abort();
   }, []);
 
+  async function refreshWorkspace() {
+    const [nextProjects, nextIssues] = await Promise.all([teamRequest<Project[]>("/projects"), teamRequest<Issue[]>("/issues")]);
+    setProjects(nextProjects); setIssues(nextIssues);
+    setProjectFilter(current => nextProjects.some(project => project.id === current) ? current : "");
+  }
+
   async function handleLogout() {
     setLoggingOut(true);
     setLogoutError("");
@@ -217,7 +230,7 @@ export default function Dashboard() {
     const fields = {
       title: draft.title, description: draft.description || null,
       status: draft.status, priority: draft.priority,
-      assignee: draft.assignee || null, dueDate: draft.dueDate || null,
+      ...(draft.assigneeId === "__legacy" ? {} : { assigneeId: draft.assigneeId || null }), dueDate: draft.dueDate || null,
     };
     const response = await fetch(`${API_URL}${path}`, {
       method: creating ? "POST" : deleting ? "DELETE" : "PATCH",
@@ -499,7 +512,7 @@ export default function Dashboard() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <h4 className="font-medium break-words">{project.name}</h4>
-                        <p className="text-xs text-zinc-500">{project.key}</p>
+                        <p className="text-xs text-zinc-500">{project.key} · {project.accessRole === "DEMO" ? "Demo" : project.accessRole.toLowerCase()}</p>
                       </div>
                       {project.canManage && (
                         <div className="flex shrink-0 gap-1">
@@ -512,6 +525,7 @@ export default function Dashboard() {
                         </div>
                       )}
                     </div>
+                    {project.accessRole !== "DEMO" && <button type="button" onClick={() => setTeamProject(project)} className="mt-3 flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-300 hover:border-emerald-400/40 hover:text-emerald-300"><UsersRound size={15} /> Team</button>}
                     {project.description && <p className="mt-4 break-words text-sm text-zinc-400">{project.description}</p>}
 
                     <div className="mt-6 flex justify-between text-xs text-zinc-400">
@@ -549,6 +563,8 @@ export default function Dashboard() {
             </div>
           </section>
 
+          <Invitations onChanged={refreshWorkspace} />
+
           {/* Issue tracking */}
           <section
             id="issues"
@@ -567,7 +583,7 @@ export default function Dashboard() {
                   ))}
                 </div>
               </div>
-              <button type="button" disabled={!projects.some((project) => project.canManage)}
+              <button type="button" disabled={!projects.some((project) => project.canManageIssues)}
                 onClick={() => setIssueAction({ kind: "create", projectId: projectFilter })}
                 className="inline-flex items-center gap-2 rounded-lg bg-emerald-300 px-4 py-2.5 text-sm font-semibold text-[#102219] hover:bg-emerald-200 disabled:cursor-not-allowed disabled:opacity-40">
                 <Plus size={18} /> New issue
@@ -613,8 +629,8 @@ export default function Dashboard() {
               </div>
             </div>
 
-            {!projects.some((project) => project.canManage) && (
-              <p className="px-5 pb-4 text-sm text-zinc-400">Create your own project to manage issues. Existing demo projects are read-only for members.</p>
+            {!projects.some((project) => project.canManageIssues) && (
+              <p className="px-5 pb-4 text-sm text-zinc-400">Create a project or accept a contributor invitation to manage issues.</p>
             )}
             {issueNotice && (
               <div role="status" className="mx-5 mb-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-400/20 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-300">
@@ -714,6 +730,7 @@ export default function Dashboard() {
           </section>
         </div>
       </main>
+      {teamProject && <TeamDialog project={teamProject} onClose={() => setTeamProject(null)} onChanged={refreshWorkspace} />}
       {issueAction && (
         <IssueDialog action={issueAction} projects={projects} onDismiss={() => setIssueAction(null)} onSubmit={handleIssueAction} />
       )}
