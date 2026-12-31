@@ -24,6 +24,7 @@ export type Issue = {
   status: (typeof issueStatuses)[IssueStatus];
   priority: (typeof issuePriorities)[IssuePriority];
   assignee: string | null;
+  assigneeId: string | null;
   dueDate: string | null;
   canManage: boolean;
 };
@@ -34,7 +35,7 @@ export type IssueDraft = {
   description: string;
   status: IssueStatus;
   priority: IssuePriority;
-  assignee: string;
+  assigneeId: string;
   dueDate: string;
 };
 

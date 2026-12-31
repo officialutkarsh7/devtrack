@@ -95,8 +95,9 @@ test("project CRUD and authorization", async (t) => {
       assert.equal(list.status, 200);
       assert.equal(list.body.data.find((p) => p.id === projectId)?.canManage, true);
       const detail = await request(`/projects/${projectId}`, { cookie: member.cookie });
-      assert.equal(detail.status, 200);
-      assert.equal(detail.body.data.canManage, false);
+      assert.equal(detail.status, 404);
+      const others = await request("/projects", { cookie: member.cookie });
+      assert.ok(!others.body.data.some(p => p.id === projectId));
       assert.equal((await request("/projects/nonexistent", { cookie: owner.cookie })).status, 404);
     });
 

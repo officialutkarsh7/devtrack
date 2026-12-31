@@ -5,7 +5,7 @@ const fields = {
   description: z.string().trim().max(2000).nullable(),
   status: z.enum(["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"]),
   priority: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]),
-  assignee: z.string().trim().max(100).nullable(),
+  assigneeId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).nullable(),
   dueDate: z.iso.date().nullable(),
 };
 
@@ -15,7 +15,7 @@ export const createIssueSchema = z.object({
   description: fields.description.optional(),
   status: fields.status.default("TODO"),
   priority: fields.priority.default("MEDIUM"),
-  assignee: fields.assignee.optional(),
+  assigneeId: fields.assigneeId.optional(),
   dueDate: fields.dueDate.optional(),
 }).strict();
 

@@ -55,6 +55,8 @@ test("issue management and project-level write permissions", async (t) => {
     const owner = await account(emailList[0]);
     const other = await account(emailList[1]);
     const admin = await account(emailList[2], true);
+    const ownerId = (await request("/auth/me", { cookie: owner })).body.data.id;
+    const otherId = (await request("/auth/me", { cookie: other })).body.data.id;
     const p = await request("/projects", { method: "POST", cookie: owner, body: { name: "Issue project", key } });
     assert.equal(p.status, 201);
     project = p.body.data;
@@ -83,7 +85,7 @@ test("issue management and project-level write permissions", async (t) => {
     await t.test("issue creation persists fields and generates a readable key", async () => {
       const created = await request("/issues", { method: "POST", cookie: owner, body: {
         projectId: project.id, title: "First issue", description: "Reproduction steps", priority: "HIGH",
-        status: "IN_PROGRESS", assignee: "Test teammate", dueDate: "2027-01-15",
+        status: "IN_PROGRESS", assigneeId: ownerId, dueDate: "2027-01-15",
       } });
       assert.equal(created.status, 201, JSON.stringify(created.body));
       first = created.body.data;
@@ -93,13 +95,14 @@ test("issue management and project-level write permissions", async (t) => {
       assert.equal(first.dueDate, "2027-01-15");
       assert.equal(first.canManage, true);
       assert.ok(first.recordId);
-      assert.equal((await prisma.issue.findUniqueOrThrow({ where: { id: first.recordId } })).assignee, "Test teammate");
+      assert.equal((await prisma.issue.findUniqueOrThrow({ where: { id: first.recordId } })).assigneeId, ownerId);
     });
 
-    await t.test("list/detail preserve shared read access and per-project permissions", async () => {
+    await t.test("list/detail keep private projects hidden from outsiders", async () => {
       const listed = await request("/issues", { cookie: other });
       assert.equal(listed.status, 200);
-      assert.equal(listed.body.data.find((item) => item.recordId === first.recordId)?.canManage, false);
+      assert.ok(!listed.body.data.some((item) => item.recordId === first.recordId));
+      assert.equal((await request(`/issues/${first.recordId}`, { cookie: other })).status, 404);
       const detail = await request(`/issues/${first.recordId}`, { cookie: owner });
       assert.equal(detail.status, 200);
       assert.equal(detail.body.data.description, "Reproduction steps");
@@ -116,7 +119,7 @@ test("issue management and project-level write permissions", async (t) => {
         assert.equal((await request(`/issues/${first.recordId}`, { method: "PATCH", cookie: owner, body })).status, 400);
       }
       const updated = await request(`/issues/${first.recordId}`, { method: "PATCH", cookie: owner, body: {
-        title: "Updated issue", description: null, assignee: null, dueDate: null, status: "DONE", priority: "CRITICAL",
+        title: "Updated issue", description: null, assigneeId: null, dueDate: null, status: "DONE", priority: "CRITICAL",
       } });
       assert.equal(updated.status, 200);
       assert.equal(updated.body.data.status, "Done");
@@ -157,6 +160,73 @@ test("issue management and project-level write permissions", async (t) => {
         [2, 3, 4, 5, 6].map((n) => key + "-" + n));
     });
 
+    await t.test("invitations require owner/admin, are private to the recipient, and can be declined", async () => {
+      const path = `/projects/${project.id}/team`;
+      const invite = { email: emailList[1], role: "VIEWER" };
+      assert.equal((await request(path, { cookie: other })).status, 403);
+      assert.equal((await request(path, { method: "POST", cookie: other, body: invite })).status, 403);
+      assert.equal((await request(path, { method: "POST", cookie: owner, body: { ...invite, role: "ADMIN" } })).status, 400);
+      assert.equal((await request(path, { method: "POST", cookie: owner, body: { ...invite, email: emailList[0] } })).status, 409);
+      assert.equal((await request(path, { method: "POST", cookie: owner, body: invite })).status, 201);
+      assert.equal((await request(path, { method: "POST", cookie: owner, body: invite })).status, 409);
+      assert.equal((await request("/invitations", { cookie: owner })).body.data.length, 0);
+      assert.equal((await request("/invitations", { cookie: other })).body.data[0].projectId, project.id);
+      assert.equal((await request(`/invitations/${project.id}`, { method: "PATCH", cookie: owner, body: { accept: true } })).status, 404);
+      assert.equal((await request(`/projects/${project.id}`, { cookie: other })).status, 404);
+      assert.equal((await request(`/issues/${first.recordId}`, { method: "PATCH", cookie: owner, body: { assigneeId: otherId } })).status, 400);
+      assert.equal((await request(`/invitations/${project.id}`, { method: "PATCH", cookie: other, body: { accept: false } })).status, 200);
+      assert.equal((await request("/invitations", { cookie: other })).body.data.length, 0);
+      assert.equal((await request(path, { method: "POST", cookie: owner, body: invite })).status, 201);
+    });
+
+    await t.test("accepted viewer can read but cannot modify or assign issues", async () => {
+      assert.equal((await request(`/invitations/${project.id}`, { method: "PATCH", cookie: other, body: { accept: true } })).status, 200);
+      assert.equal((await request(`/invitations/${project.id}`, { method: "PATCH", cookie: other, body: { accept: true } })).status, 404);
+      const p = await request(`/projects/${project.id}`, { cookie: other });
+      assert.equal(p.body.data.accessRole, "VIEWER");
+      assert.equal(p.body.data.canManageIssues, false);
+      const issue = await request(`/issues/${first.recordId}`, { cookie: other });
+      assert.equal(issue.status, 200);
+      assert.equal(issue.body.data.canManage, false);
+      assert.equal((await request(`/issues/${first.recordId}`, { method: "PATCH", cookie: other, body: { status: "TODO" } })).status, 403);
+      assert.equal((await request(`/issues/${first.recordId}`, { method: "PATCH", cookie: owner, body: { assigneeId: otherId } })).status, 400);
+      const team = await request(`/projects/${project.id}/team`, { cookie: other });
+      assert.equal(team.status, 200);
+      assert.ok(team.body.data.members.every(m => m.email === null));
+    });
+
+    await t.test("contributor can edit issues and be assigned, but cannot administer the team or project", async () => {
+      const member = `/projects/${project.id}/team/${otherId}`;
+      assert.equal((await request(member, { method: "PATCH", cookie: owner, body: { role: "CONTRIBUTOR" } })).status, 200);
+      const p = await request(`/projects/${project.id}`, { cookie: other });
+      assert.equal(p.body.data.canManageIssues, true);
+      assert.equal(p.body.data.canManage, false);
+      assert.equal((await request(member, { method: "PATCH", cookie: other, body: { role: "VIEWER" } })).status, 403);
+      assert.equal((await request(`/projects/${project.id}`, { method: "PATCH", cookie: other, body: { name: "No" } })).status, 403);
+      const update = await request(`/issues/${first.recordId}`, { method: "PATCH", cookie: other, body: { status: "IN_PROGRESS", assigneeId: otherId } });
+      assert.equal(update.status, 200);
+      assert.equal(update.body.data.assigneeId, otherId);
+      assert.equal((await prisma.issue.findUniqueOrThrow({ where: { id: first.recordId } })).assigneeId, otherId);
+      const created = await request("/issues", { method: "POST", cookie: other, body: { projectId: project.id, title: "Contributor issue" } });
+      assert.equal(created.status, 201);
+      assert.equal((await request(`/issues/${created.body.data.recordId}`, { method: "DELETE", cookie: other })).status, 200);
+      // The removed issue number is intentionally not reused; later assertion accounts for it.
+    });
+
+    await t.test("downgrade and removal clear assignments and revoke write/read access", async () => {
+      const member = `/projects/${project.id}/team/${otherId}`;
+      const issue = `/issues/${first.recordId}`;
+      assert.equal((await request(member, { method: "PATCH", cookie: admin, body: { role: "VIEWER" } })).status, 200);
+      assert.equal((await request(issue, { cookie: owner })).body.data.assigneeId, null);
+      assert.equal((await request(issue, { method: "PATCH", cookie: other, body: { status: "TODO" } })).status, 403);
+      assert.equal((await request(member, { method: "PATCH", cookie: owner, body: { role: "CONTRIBUTOR" } })).status, 200);
+      assert.equal((await request(issue, { method: "PATCH", cookie: owner, body: { assigneeId: otherId } })).status, 200);
+      assert.equal((await request(member, { method: "DELETE", cookie: owner })).status, 200);
+      assert.equal((await request(issue, { cookie: owner })).body.data.assigneeId, null);
+      assert.equal((await request(issue, { cookie: other })).status, 404);
+      assert.equal((await request(issue, { method: "PATCH", cookie: other, body: { status: "TODO" } })).status, 403);
+    });
+
     await t.test("admin can edit and delete other users' issues", async () => {
       assert.equal((await request(`/issues/${first.recordId}`, { method: "PATCH", cookie: admin, body: { status: "IN_REVIEW" } })).status, 200);
       assert.equal((await request(`/issues/${first.recordId}`, { method: "DELETE", cookie: admin })).status, 200);
@@ -166,7 +236,7 @@ test("issue management and project-level write permissions", async (t) => {
     await t.test("deleted number is not reused; project with issues cannot be deleted", async () => {
       const result = await request("/issues", { method: "POST", cookie: owner, body: { title: "After deletion", projectId: project.id } });
       assert.equal(result.status, 201);
-      assert.equal(result.body.data.id, key + "-7");
+      assert.equal(result.body.data.id, key + "-8");
       assert.equal((await request(`/projects/${project.id}`, { method: "DELETE", cookie: owner })).status, 409);
       const removed = await request(`/issues/${result.body.data.recordId}`, { method: "DELETE", cookie: owner });
       assert.equal(removed.status, 200);

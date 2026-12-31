@@ -5,6 +5,8 @@ export type Project = {
   color: string;
   description: string | null;
   canManage: boolean;
+  canManageIssues: boolean;
+  accessRole: "ADMIN" | "OWNER" | "CONTRIBUTOR" | "VIEWER" | "DEMO";
 };
 
 export type ProjectDraft = {

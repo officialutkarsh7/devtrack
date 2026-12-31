@@ -31,7 +31,9 @@ import {
 
 import prisma from "../lib/prisma.js";
 
+import teamRouter from "./team.routes.js";
 const router = Router();
+router.use(teamRouter);
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
