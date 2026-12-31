@@ -84,3 +84,24 @@ the Prisma Client automatically before starting). No database reset needed.
 Integration suite (dedicated migrated devtrack_test database only):
 `npm.cmd run build`, then `npm.cmd run test:projects` and
 `npm.cmd run test:issues`.
+
+## Day 8: Kanban board
+
+Switch between **List** and **Board** in the Issues section, or select Board
+in the sidebar. Cards are grouped into To Do, In Progress, In Review and Done.
+Search, project and priority filters work in both views; the status filter is
+list-only so the board always shows all four workflow columns.
+
+Drag an editable card to another column, or use its status selector on
+touchscreen or keyboard. Status changes use the existing authenticated
+`PATCH /api/issues/:recordId` endpoint with only `{"status":"IN_PROGRESS"}`
+(or another supported enum value). The card, issue table, dashboard metrics
+and project progress update after the server confirms the change.
+Failed requests leave the card in its original column and show an error.
+Only project owners and admins can move cards; shared read-only issues remain
+visible. No new database migration or package is required.
+
+Test locally: create an issue in a project you own, move it through each
+column, refresh, verify the List view and progress counts, try the filters,
+and confirm that read-only demo cards cannot be moved. The issue integration
+suite also verifies status-only transitions, persistence and permission checks.
