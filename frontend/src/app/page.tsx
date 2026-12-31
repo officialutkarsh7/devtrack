@@ -7,6 +7,7 @@ import {
   ListChecks,
   Columns3,
   UsersRound,
+  UserRound,
   Mail,
   Search,
   PanelLeftClose,
@@ -32,6 +33,8 @@ import Invitations from "@/components/Invitations";
 import { teamRequest } from "@/lib/team-api";
 import { issuePriorities, issueStatuses, type IssueStatus, type Issue, type IssueAction, type IssueDraft } from "@/types/issue";
 
+import { filterIssues, localDate, type AssigneeFilter, type DueFilter, type IssueSort } from "@/lib/issue-filters";
+
 type AuthUser = {
   id: string;
   name: string;
@@ -54,6 +57,7 @@ const navigation = [
   { name: "Overview", href: "#overview", icon: LayoutDashboard },
   { name: "Projects", href: "#projects", icon: FolderKanban },
   { name: "Issues", href: "#issues", icon: ListChecks },
+  { name: "My Issues", href: "#issues", icon: UserRound },
   { name: "Board", href: "#issues", icon: Columns3 },
   { name: "Invitations", href: "#invitations", icon: Mail },
 ];
@@ -77,6 +81,14 @@ export default function Dashboard() {
   const [issueAction, setIssueAction] = useState<IssueAction | null>(null);
   const [issueNotice, setIssueNotice] = useState("");
   const [priority, setPriority] = useState("All");
+  const [assignee, setAssignee] = useState<AssigneeFilter>("all");
+  const [due, setDue] = useState<DueFilter>("all");
+  const [sort, setSort] = useState<IssueSort>("default");
+
+  function resetFilters() {
+    setSearch(""); setStatus("All"); setPriority("All"); setProjectFilter("");
+    setAssignee("all"); setDue("all"); setSort("default");
+  }
   const [issueView, setIssueView] = useState<"table" | "board">("table");
   const [issueMoveError, setIssueMoveError] = useState("");
   const moveLocks = useRef(new Set<string>());
@@ -84,7 +96,7 @@ export default function Dashboard() {
 
   function switchIssueView(view: "table" | "board") {
     setIssueView(view);
-    setActive(view === "board" ? "Board" : "Issues");
+    setActive(view === "board" ? "Board" : assignee === "mine" ? "My Issues" : "Issues");
     if (view === "board") setStatus("All");
   }
 
@@ -256,10 +268,9 @@ export default function Dashboard() {
         ? [...current, saved]
         : current.map((item) => item.recordId === saved.recordId ? saved : item));
       if (creating) {
-        setSearch("");
-        setStatus("All");
-        setPriority("All");
+        resetFilters();
         setProjectFilter(saved.projectId);
+        setActive(issueView === "board" ? "Board" : "Issues");
       }
       setIssueNotice(creating ? `Issue ${saved.id} created.` : `Issue ${saved.id} updated.`);
     }
@@ -309,16 +320,12 @@ export default function Dashboard() {
 
   const completed = issues.filter((issue) => issue.status === "Done").length;
 
-  const filteredIssues = issues.filter((issue) => {
-    const matchesSearch =
-      `${issue.id} ${issue.title} ${issue.project} ${issue.assignee ?? "Unassigned"} ${issue.description ?? ""}`
-        .toLowerCase()
-        .includes(search.toLowerCase());
-
-    return matchesSearch && (issueView === "board" || status === "All" || issue.status === status)
-      && (priority === "All" || issue.priority === priority)
-      && (!projectFilter || issue.projectId === projectFilter);
+  const filteredIssues = filterIssues(issues, {
+    search, status, priority, projectId: projectFilter, assignee, due, sort,
+    userId: user?.id, board: issueView === "board", today: localDate(),
   });
+  const hasFilters = Boolean(search || status !== "All" || priority !== "All" ||
+    projectFilter || assignee !== "all" || due !== "all" || sort !== "default");
 
   const stats = [
     { label: "Total Projects", value: projects.length, icon: Layers3 },
@@ -363,12 +370,10 @@ export default function Dashboard() {
             <Layers3 size={22} />
           </div>
 
-          {!collapsed && (
-            <div>
+          <div className={collapsed ? "md:hidden" : ""}>
               <h1 className="font-bold text-xl tracking-tight">DevTrack</h1>
               <p className="text-xs text-zinc-500">Project workspace</p>
             </div>
-          )}
         </div>
 
         <nav className="flex flex-wrap md:flex-col gap-2">
@@ -377,8 +382,13 @@ export default function Dashboard() {
               key={name}
               href={href}
               title={name}
+              aria-current={active === name ? "location" : undefined}
               onClick={() => {
-                if (name === "Issues" || name === "Board") switchIssueView(name === "Board" ? "board" : "table");
+                if (name === "My Issues") {
+                  resetFilters(); setAssignee("mine"); setIssueView("table"); setActive(name);
+                } else if (name === "Issues") {
+                  setAssignee("all"); setIssueView("table"); setActive(name);
+                } else if (name === "Board") switchIssueView("board");
                 else setActive(name);
               }}
               className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition-colors ${
@@ -388,7 +398,7 @@ export default function Dashboard() {
               }`}
             >
               <Icon size={19} />
-              {!collapsed && <span>{name}</span>}
+              <span className={collapsed ? "md:hidden" : ""}>{name}</span>
             </a>
           ))}
         </nav>
@@ -396,7 +406,7 @@ export default function Dashboard() {
 
       {/* Main workspace */}
       <main className="flex-1 min-w-0" id="overview">
-        <header className="flex items-center justify-between border-b border-white/8 px-6 py-4">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 px-4 sm:px-6 py-4">
           <div className="flex items-center gap-4">
             <button
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -409,12 +419,12 @@ export default function Dashboard() {
                 <PanelLeftClose size={21} />
               )}
             </button>
-            <span className="text-sm text-zinc-400">Workspace / Overview</span>
+            <span className="text-sm text-zinc-400">Workspace / {active}</span>
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-3">
             <span className="hidden lg:inline-flex text-xs text-emerald-300 bg-emerald-400/10 px-3 py-1.5 rounded-full">
-              Demo workspace
+              Project workspace
             </span>
 
             <div className="h-10 w-10 shrink-0 rounded-full bg-emerald-400/10 grid place-items-center text-sm font-semibold text-emerald-300">
@@ -443,7 +453,7 @@ export default function Dashboard() {
           </div>
         </header>
 
-        <div className="mx-auto max-w-[1500px] p-5 md:p-8">
+        <div className="mx-auto max-w-[1500px] p-4 sm:p-5 md:p-8">
           <section className="mb-8">
             <h2 className="text-3xl font-semibold tracking-tight">
               Project overview
@@ -454,11 +464,11 @@ export default function Dashboard() {
           </section>
 
           {/* Statistics */}
-          <section className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+          <section className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
             {stats.map(({ label, value, icon: Icon }) => (
               <article
                 key={label}
-                className="rounded-2xl border border-white/8 bg-[#141a21] p-5"
+                className="min-w-0 rounded-2xl border border-white/8 bg-[#141a21] p-3 sm:p-5"
               >
                 <div className="flex items-center justify-between mb-5">
                   <p className="text-sm text-zinc-400">{label}</p>
@@ -501,7 +511,7 @@ export default function Dashboard() {
                 return (
                   <article
                     key={project.id}
-                    className="rounded-2xl border border-white/8 bg-[#141a21] p-5"
+                    className="min-w-0 rounded-2xl border border-white/8 bg-[#141a21] p-3 sm:p-5"
                   >
                     <div className="flex items-start gap-3">
                       <div
@@ -547,11 +557,9 @@ export default function Dashboard() {
                     <a
                       href="#issues"
                       onClick={() => {
-                        setSearch("");
+                        resetFilters();
                         setProjectFilter(project.id);
-                        setStatus("All");
-                        setPriority("All");
-                        switchIssueView("table");
+                        setIssueView("table"); setActive("Issues");
                       }}
                       className="flex items-center gap-1 text-sm text-zinc-400 hover:text-white mt-5"
                     >
@@ -589,18 +597,18 @@ export default function Dashboard() {
                 <Plus size={18} /> New issue
               </button>
 
-              <div className="flex flex-wrap gap-2">
-                <div className="relative">
+              <div className="flex w-full flex-wrap gap-2">
+                <div className="relative min-w-0 flex-[1_1_220px]">
                   <Search
                     size={16}
                     className="absolute left-3 top-3 text-zinc-500"
                   />
                   <input
                     aria-label="Search issues"
-                    placeholder="Search issues..."
+                    placeholder="Search issues, descriptions, people..."
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    className="bg-[#0d1014] rounded-lg border border-white/10 pl-9 pr-3 py-2.5 text-sm outline-none focus:border-emerald-400"
+                    className="w-full bg-[#0d1014] rounded-lg border border-white/10 pl-9 pr-3 py-2.5 text-sm outline-none focus:border-emerald-400"
                   />
                 </div>
 
@@ -611,12 +619,12 @@ export default function Dashboard() {
                   className="bg-[#0d1014] border border-white/10 rounded-lg px-3 py-2 text-sm"
                 >
                   {statuses.map((item) => (
-                    <option key={item}>{item}</option>
+                    <option key={item} value={item}>{item === "All" ? "All statuses" : item}</option>
                   ))}
                 </select>}
                 <select aria-label="Filter by project" value={projectFilter}
                   onChange={(e) => setProjectFilter(e.target.value)}
-                  className="max-w-48 bg-[#0d1014] border border-white/10 rounded-lg px-3 py-2 text-sm">
+                  className="max-w-full md:max-w-48 bg-[#0d1014] border border-white/10 rounded-lg px-3 py-2 text-sm">
                   <option value="">All projects</option>
                   {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                 </select>
@@ -626,6 +634,37 @@ export default function Dashboard() {
                   <option value="All">All priorities</option>
                   {Object.values(issuePriorities).map((item) => <option key={item}>{item}</option>)}
                 </select>
+                <select aria-label="Filter by assignee" value={assignee}
+                  onChange={(e) => {
+                    const value = e.target.value as AssigneeFilter;
+                    setAssignee(value);
+                    if (issueView === "table") setActive(value === "mine" ? "My Issues" : "Issues");
+                  }}
+                  className="max-w-full bg-[#0d1014] border border-white/10 rounded-lg px-3 py-2 text-sm">
+                  <option value="all">All assignees</option>
+                  <option value="mine">Assigned to me</option>
+                  <option value="assigned">Assigned</option>
+                  <option value="unassigned">Unassigned</option>
+                </select>
+                <select aria-label="Filter by due date" value={due} onChange={(e) => setDue(e.target.value as DueFilter)}
+                  className="max-w-full bg-[#0d1014] border border-white/10 rounded-lg px-3 py-2 text-sm">
+                  <option value="all">Any due date</option>
+                  <option value="overdue">Overdue (open)</option>
+                  <option value="today">Due today</option>
+                  <option value="week">Due in next 7 days</option>
+                  <option value="none">No due date</option>
+                </select>
+                <select aria-label="Sort issues" value={sort} onChange={(e) => setSort(e.target.value as IssueSort)}
+                  className="max-w-full bg-[#0d1014] border border-white/10 rounded-lg px-3 py-2 text-sm">
+                  <option value="default">Default order</option>
+                  <option value="priority">Priority: highest first</option>
+                  <option value="due">Due date: soonest first</option>
+                  <option value="title">Title: A–Z</option>
+                  <option value="key">Issue key</option>
+                </select>
+                {hasFilters && <button type="button" onClick={() => {
+                  resetFilters(); setActive(issueView === "board" ? "Board" : "Issues");
+                }} className="rounded-lg px-3 py-2 text-sm text-emerald-300 hover:bg-emerald-400/10">Clear filters</button>}
               </div>
             </div>
 
@@ -724,7 +763,7 @@ export default function Dashboard() {
             </div> : <KanbanBoard issues={filteredIssues} pendingIds={movingIssueIds}
               onMove={handleIssueMove} onView={(issue) => setIssueAction({ kind: "view", issue })} />}
 
-            <p className="p-5 text-xs text-zinc-500">
+            <p aria-live="polite" className="p-5 text-xs text-zinc-400">
               Showing {filteredIssues.length} of {issues.length} issues
             </p>
           </section>

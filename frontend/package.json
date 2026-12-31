@@ -6,7 +6,8 @@
     "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:filters": "node --experimental-strip-types --test tests/issue-filters.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",
