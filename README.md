@@ -142,3 +142,31 @@ of free-text `assignee`. No dependency changes. Apply the additive migration
 with `npx.cmd prisma migrate dev` in backend, then restart both servers.
 Do not reset the database. Test with two local accounts; run the project and
 issue integration suites against a dedicated migrated devtrack_test database.
+
+## Day 10: Comments and issue activity
+
+Open an issue from its title in List or Board view. The details dialog now
+has Comments and Activity tabs. Comments are plain text (1–2,000 characters)
+with author and creation/edit timestamps. Owners, admins and contributors
+may post; only the author may edit their own comment, and owners/admins may
+moderate by deleting comments. Viewers and demo readers cannot write.
+
+Activity records issue creation, status, priority and assignee changes, and
+comment creation/edit/deletion. The server derives actor identity and time;
+writes and history are saved in the same transaction. Automatic unassignment
+on member downgrade/removal is recorded too. No-op updates create no extra
+events. History begins with this feature (no fabricated historical events),
+and does not retain comment bodies. Deleting an issue deletes its discussion
+and history; this is an issue-level activity feed, not an immutable audit log.
+Comments and history load 30 records at a time, newest first.
+
+| Method | Endpoint | Access |
+| --- | --- | --- |
+| GET | /api/issues/:id/comments | Issue read access; optional before cursor |
+| GET | /api/issues/:id/activity | Issue read access; optional before cursor |
+| POST | /api/issues/:id/comments | Issue write access; body |
+| PATCH | /api/issues/:id/comments/:commentId | Current issue write access and comment author |
+| DELETE | /api/issues/:id/comments/:commentId | Current issue write access and author or owner/admin |
+
+Apply the additive migration with `npx.cmd prisma migrate dev` in backend,
+then restart both servers. No new packages or database reset needed.
