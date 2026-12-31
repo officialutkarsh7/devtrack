@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import { issuePriorities, issueStatuses, type IssueAction, type IssueDraft, type IssuePriority, type IssueStatus } from "@/types/issue";
+import IssueDiscussion from "@/components/IssueDiscussion";
 import { teamRequest } from "@/lib/team-api";
 import type { Team, TeamMember } from "@/types/team";
 import type { Project } from "@/types/project";
@@ -77,7 +78,7 @@ export default function IssueDialog({ action, projects, onDismiss, onSubmit }: P
     <dialog ref={dialog} aria-labelledby="issue-dialog-title" onCancel={(event) => {
       event.preventDefault();
       if (!busy) onDismiss();
-    }} className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-white/10 bg-[#141a21] p-0 text-zinc-100 shadow-2xl backdrop:bg-black/70">
+    }} className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-white/10 bg-[#141a21] p-0 text-zinc-100 shadow-2xl backdrop:bg-black/70">
       <form onSubmit={submit} aria-busy={busy}>
         <div className="flex items-start justify-between gap-4 border-b border-white/8 p-5 sm:p-6">
           <div>
@@ -103,6 +104,7 @@ export default function IssueDialog({ action, projects, onDismiss, onSubmit }: P
                   ["Assignee", issue?.assignee || "Unassigned"], ["Due date", issue?.dueDate || "No due date"],
                 ].map(([label, value]) => <div key={label}><dt className="text-xs text-zinc-500">{label}</dt><dd className="mt-1 break-words text-zinc-100">{value}</dd></div>)}
               </dl>
+              {issue && <IssueDiscussion key={issue.recordId} issueId={issue.recordId} />}
             </div>
           ) : (
             <fieldset disabled={busy} className="space-y-4">

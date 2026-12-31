@@ -54,7 +54,9 @@ model Issue {
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
 
-  project Project @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  project    Project         @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  comments   IssueComment[]
+  activities IssueActivity[]
 
   @@index([projectId])
   @@index([status])
@@ -67,17 +69,19 @@ enum Role {
 }
 
 model User {
-  id             String          @id @default(cuid())
-  name           String
-  email          String          @unique
-  passwordHash   String
-  role           Role            @default(MEMBER)
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  sessions       Session[]
-  ownedProjects  Project[]
-  memberships    ProjectMember[]
-  assignedIssues Issue[]
+  id              String          @id @default(cuid())
+  name            String
+  email           String          @unique
+  passwordHash    String
+  role            Role            @default(MEMBER)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  sessions        Session[]
+  ownedProjects   Project[]
+  memberships     ProjectMember[]
+  assignedIssues  Issue[]
+  issueComments   IssueComment[]
+  issueActivities IssueActivity[]
 }
 
 model Session {
@@ -112,4 +116,45 @@ model ProjectMember {
 
   @@id([projectId, userId])
   @@index([userId, status])
+}
+
+enum ActivityKind {
+  ISSUE_CREATED
+  STATUS_CHANGED
+  ASSIGNEE_CHANGED
+  PRIORITY_CHANGED
+  COMMENT_ADDED
+  COMMENT_EDITED
+  COMMENT_DELETED
+}
+
+model IssueComment {
+  id         String   @id @default(cuid())
+  issueId    String
+  authorId   String?
+  authorName String
+  body       String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  issue      Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  author     User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([issueId, createdAt, id])
+  @@index([authorId])
+}
+
+model IssueActivity {
+  id        String       @id @default(cuid())
+  issueId   String
+  actorId   String?
+  actorName String
+  kind      ActivityKind
+  fromValue String?
+  toValue   String?
+  createdAt DateTime     @default(now())
+  issue     Issue        @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  actor     User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([issueId, createdAt, id])
+  @@index([actorId])
 }

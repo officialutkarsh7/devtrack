@@ -1,5 +1,6 @@
 import prisma from "../lib/prisma.js";
 import type { CreateIssueInput, UpdateIssueInput } from "../validation/issue.schema.js";
+import { recordActivities, type ActivityEvent } from "./activity.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { accessFields, lockProject, mayWriteIssues, readableProjects, type Actor } from "./access.service.js";
 
@@ -66,6 +67,7 @@ export async function insertIssue(input: CreateIssueInput, actor: Actor) {
       priority: input.priority, assigneeId: input.assigneeId ?? null,
       dueDate: dateValue(input.dueDate), projectId: project.id,
     }, include: issueInclude });
+    await recordActivities(tx, actor, [{ issueId: issue.id, kind: "ISSUE_CREATED" }]);
     return issueView(issue, actor);
   });
 }
@@ -75,6 +77,8 @@ export async function editIssue(id: string, input: UpdateIssueInput, actor: Acto
     if (!current) throw new IssueError(404, "Issue not found");
     const project = await writableProject(tx, current.projectId, actor);
     validateAssignee(project, input.assigneeId);
+    // Re-read after the project lock so history reflects the actual previous state.
+    const before = await tx.issue.findUniqueOrThrow({ where: { id }, include: issueInclude });
     const issue = await tx.issue.update({ where: { id }, data: {
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.description !== undefined ? { description: input.description || null } : {}),
@@ -83,6 +87,13 @@ export async function editIssue(id: string, input: UpdateIssueInput, actor: Acto
       ...(input.assigneeId !== undefined ? { assigneeId: input.assigneeId, assignee: null } : {}),
       ...(input.dueDate !== undefined ? { dueDate: dateValue(input.dueDate) } : {}),
     }, include: issueInclude });
+    const events: ActivityEvent[] = [];
+    if (before.status !== issue.status) events.push({ issueId: id, kind: "STATUS_CHANGED", fromValue: statusLabels[before.status], toValue: statusLabels[issue.status] });
+    if (before.priority !== issue.priority) events.push({ issueId: id, kind: "PRIORITY_CHANGED", fromValue: priorityLabels[before.priority], toValue: priorityLabels[issue.priority] });
+    if (before.assigneeId !== issue.assigneeId || before.assignee !== issue.assignee) {
+      events.push({ issueId: id, kind: "ASSIGNEE_CHANGED", fromValue: before.assignedUser?.name ?? before.assignee, toValue: issue.assignedUser?.name ?? issue.assignee });
+    }
+    await recordActivities(tx, actor, events);
     return issueView(issue, actor);
   });
 }

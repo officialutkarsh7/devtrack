@@ -1,4 +1,5 @@
 import prisma from "../lib/prisma.js";
+import { recordActivities } from "./activity.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { accessFields, lockProject, mayManageTeam, projectRole, type Actor } from "./access.service.js";
 
@@ -71,6 +72,10 @@ export async function changeMember(id: string, userId: string, role: TeamRole | 
       await tx.projectMember.updateMany({ where, data: { role } });
     if (!result.count) throw new TeamError(404, "Team member not found");
     // A revoked or read-only member must not remain assigned to issues.
-    if (role !== "CONTRIBUTOR") await tx.issue.updateMany({ where: { projectId: id, assigneeId: userId }, data: { assigneeId: null, assignee: null } });
+    if (role !== "CONTRIBUTOR") {
+      const assigned = await tx.issue.findMany({ where: { projectId: id, assigneeId: userId }, select: { id: true, assignedUser: { select: { name: true } } } });
+      await tx.issue.updateMany({ where: { projectId: id, assigneeId: userId }, data: { assigneeId: null, assignee: null } });
+      await recordActivities(tx, actor, assigned.map(issue => ({ issueId: issue.id, kind: "ASSIGNEE_CHANGED", fromValue: issue.assignedUser?.name ?? null, toValue: null })));
+    }
   });
 }
