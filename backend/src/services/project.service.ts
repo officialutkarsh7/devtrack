@@ -1,7 +1,8 @@
 import prisma from "../lib/prisma.js";
 import type { CreateProjectInput, UpdateProjectInput } from "../validation/project.schema.js";
 
-type Actor = { id: string; role: "ADMIN" | "MEMBER" };
+import { accessFields, projectRole, readableProjects, mayWriteIssues, type Actor } from "./access.service.js";
+import type { Prisma } from "../generated/prisma/client.js";
 
 const projectFields = {
   id: true,
@@ -9,17 +10,10 @@ const projectFields = {
   key: true,
   color: true,
   description: true,
-  ownerId: true,
+  ...accessFields,
 } as const;
 
-type ProjectRecord = {
-  id: string;
-  name: string;
-  key: string;
-  color: string;
-  description: string | null;
-  ownerId: string | null;
-};
+type ProjectRecord = Prisma.ProjectGetPayload<{ select: typeof projectFields }>;
 
 export class ProjectError extends Error {
   constructor(public readonly status: number, message: string) {
@@ -33,7 +27,7 @@ function mayManage(project: ProjectRecord, actor: Actor) {
 
 function toProjectView(project: ProjectRecord, actor: Actor) {
   const { id, name, key, color, description } = project;
-  return { id, name, key, color, description, canManage: mayManage(project, actor) };
+  return { id, name, key, color, description, canManage: mayManage(project, actor), canManageIssues: mayWriteIssues(project, actor), accessRole: projectRole(project, actor) };
 }
 
 async function findProject(id: string) {
@@ -54,6 +48,7 @@ async function requireProjectManager(id: string, actor: Actor) {
 
 export async function listProjectRecords(actor: Actor) {
   const projects = await prisma.project.findMany({
+    where: readableProjects(actor),
     select: projectFields,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
@@ -61,7 +56,9 @@ export async function listProjectRecords(actor: Actor) {
 }
 
 export async function readProject(id: string, actor: Actor) {
-  return toProjectView(await findProject(id), actor);
+  const project = await findProject(id);
+  if (!projectRole(project, actor)) throw new ProjectError(404, "Project not found");
+  return toProjectView(project, actor);
 }
 
 export async function insertProject(input: CreateProjectInput, actor: Actor) {
